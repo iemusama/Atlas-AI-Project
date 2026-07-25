@@ -1,0 +1,134 @@
+###############################################################################
+# Docker Compose Configuration for Jenkins + SonarQube
+# This file defines two services: Jenkins (CI/CD) and SonarQube (Code Quality)
+###############################################################################
+
+# Version of Docker Compose file format
+version: '3.8'
+
+###############################################################################
+# SERVICES: These are the containers we want to run
+###############################################################################
+services:
+
+  # -------------------------------------------------------------------------
+  # SERVICE 1: PostgreSQL Database (Required by SonarQube)
+  # -------------------------------------------------------------------------
+  sonarqube-db:
+    image: postgres:15-alpine
+    container_name: sonarqube-db
+    restart: always
+    environment:
+      # Database credentials for SonarQube to connect
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: sonarpassword
+      POSTGRES_DB: sonarqube
+    volumes:
+      # Persistent storage for database data
+      # If container is deleted, data remains in this volume
+      - sonarqube-db-data:/var/lib/postgresql/data
+    networks:
+      - sonarqube-network
+    healthcheck:
+      # Check if PostgreSQL is ready to accept connections
+      test: ["CMD-SHELL", "pg_isready -U sonar"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # -------------------------------------------------------------------------
+  # SERVICE 2: SonarQube (Code Quality Analysis Tool)
+  # -------------------------------------------------------------------------
+  sonarqube:
+    image: sonarqube:9.9.0-community
+    container_name: sonarqube
+    restart: always
+    depends_on:
+      sonarqube-db:
+        condition: service_healthy
+    environment:
+      # Database connection settings (points to sonarqube-db service)
+      SONAR_JDBC_URL: jdbc:postgresql://sonarqube-db:5432/sonarqube
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: sonarpassword
+    volumes:
+      # Persistent storage for SonarQube configuration, logs, and data
+      # Volume name: sonarqube-data -> Mounted at: /opt/sonarqube/data
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-logs:/opt/sonarqube/logs
+      - sonarqube-extensions:/opt/sonarqube/extensions
+    ports:
+      # Port mapping: HOST_PORT:CONTAINER_PORT
+      # Access SonarQube at: http://localhost:9000
+      - "9000:9000"
+    networks:
+      - sonarqube-network
+    healthcheck:
+      # Check if SonarQube is ready
+      test: ["CMD-SHELL", "curl -f http://localhost:9000/api/system/status || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # -------------------------------------------------------------------------
+  # SERVICE 3: Jenkins (CI/CD Automation Server)
+  # -------------------------------------------------------------------------
+  jenkins:
+    image: jenkins/jenkins:lts-jdk17
+    container_name: jenkins
+    restart: always
+    user: root
+    environment:
+      # Jenkins runs as root initially to setup proper permissions
+      - JAVA_OPTS=-Djenkins.install.runSetupWizard=false
+    volumes:
+      # Persistent storage for Jenkins configuration and jobs
+      # Volume name: jenkins-home -> Mounted at: /var/jenkins_home
+      - jenkins-home:/var/jenkins_home
+      # Mount Docker socket so Jenkins can run Docker commands
+      # This allows Jenkins to build Docker images
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Mount Docker binary
+      - /usr/bin/docker:/usr/bin/docker
+    ports:
+      # Access Jenkins at: http://localhost:8080
+      - "8080:8080"
+      # Agent port for Jenkins agents to connect
+      - "50000:50000"
+    networks:
+      - sonarqube-network
+    depends_on:
+      - sonarqube
+
+###############################################################################
+# VOLUMES: Persistent storage that survives container deletion
+###############################################################################
+volumes:
+  # Volume for PostgreSQL database files
+  sonarqube-db-data:
+    driver: local
+  
+  # Volume for SonarQube data
+  sonarqube-data:
+    driver: local
+  
+  # Volume for SonarQube logs
+  sonarqube-logs:
+    driver: local
+  
+  # Volume for SonarQube extensions (plugins)
+  sonarqube-extensions:
+    driver: local
+  
+  # Volume for Jenkins home directory (jobs, configs, etc.)
+  jenkins-home:
+    driver: local
+
+###############################################################################
+# NETWORKS: Allow containers to communicate with each other
+###############################################################################
+networks:
+  sonarqube-network:
+    driver: bridge
+    # Bridge network: containers can talk to each other using service names
+    # Example: Jenkins can reach SonarQube at: http://sonarqube:9000
