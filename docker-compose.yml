@@ -1,0 +1,234 @@
+###############################################################################
+# Production Docker Compose Configuration
+# Multi-container setup for Atlas AI with separate services
+# 
+# Architecture:
+#   - nginx-proxy: Reverse proxy (entry point on port 80)
+#   - frontend: Nginx serving static files (port 80 internal)
+#   - backend: Flask API with Gunicorn (port 8000 internal)
+#   - database: PostgreSQL (port 5432 internal)
+#   - sonarqube: Code quality analysis (port 9000 internal)
+#   - jenkins: CI/CD server (port 8080 internal)
+###############################################################################
+
+version: '3.8'
+
+###############################################################################
+# SERVICES
+###############################################################################
+services:
+
+  # -------------------------------------------------------------------------
+  # SERVICE 1: PostgreSQL Database
+  # -------------------------------------------------------------------------
+  database:
+    image: postgres:15-alpine
+    container_name: atlas-database
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-atlas_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atlas_secure_pass_2024}
+      POSTGRES_DB: atlas_ai_db
+    volumes:
+      # Persistent storage for database
+      - postgres-data:/var/lib/postgresql/data
+      # Mount initialization script
+      - ./docker/database/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - atlas-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-atlas_user} -d ${POSTGRES_DB:-atlas_ai_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    # No ports exposed externally (only accessible within Docker network)
+
+  # -------------------------------------------------------------------------
+  # SERVICE 2: Flask Backend API
+  # -------------------------------------------------------------------------
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+    container_name: atlas-backend
+    restart: always
+    environment:
+      # Database connection
+      DATABASE_URL: postgresql://${POSTGRES_USER:-atlas_user}:${POSTGRES_PASSWORD:-atlas_secure_pass_2024}@database:5432/${POSTGRES_DB:-atlas_ai_db}
+      # Flask configuration
+      FLASK_ENV: production
+      FLASK_SECRET_KEY: ${FLASK_SECRET_KEY:-atlas-ai-production-secret-2024-change-in-production}
+      # Application settings
+      LOG_LEVEL: INFO
+      WORKERS: 4
+    volumes:
+      # Mount sessions directory for persistence
+      - ./data/sessions:/app/sessions
+      # Mount logs directory
+      - ./logs:/app/logs
+    networks:
+      - atlas-network
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    # No ports exposed externally (accessed via nginx-proxy)
+
+  # -------------------------------------------------------------------------
+  # SERVICE 3: Frontend (Nginx serving static files)
+  # -------------------------------------------------------------------------
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+    container_name: atlas-frontend
+    restart: always
+    networks:
+      - atlas-network
+    depends_on:
+      - backend
+    # No ports exposed externally (accessed via nginx-proxy)
+
+  # -------------------------------------------------------------------------
+  # SERVICE 4: Nginx Reverse Proxy (Main Entry Point)
+  # -------------------------------------------------------------------------
+  nginx-proxy:
+    build:
+      context: .
+      dockerfile: docker/nginx-proxy/Dockerfile
+    container_name: atlas-nginx-proxy
+    restart: always
+    ports:
+      # Map host port 80 to container port 80
+      - "80:80"
+      # Map host port 443 to container port 443 (for future HTTPS)
+      - "443:443"
+    volumes:
+      # Nginx cache and logs
+      - nginx-cache:/var/cache/nginx
+      - nginx-logs:/var/log/nginx
+      # SSL certificates (for future HTTPS setup)
+      - ./docker/nginx-proxy/ssl:/etc/nginx/ssl:ro
+    networks:
+      - atlas-network
+    depends_on:
+      - frontend
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:80/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # -------------------------------------------------------------------------
+  # SERVICE 5: SonarQube (Code Quality Analysis)
+  # -------------------------------------------------------------------------
+  sonarqube-db:
+    image: postgres:15-alpine
+    container_name: sonarqube-db
+    restart: always
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: sonarpassword
+      POSTGRES_DB: sonarqube
+    volumes:
+      - sonarqube-db-data:/var/lib/postgresql/data
+    networks:
+      - sonarqube-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonarqube"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  sonarqube:
+    image: sonarqube:9.9.0-community
+    container_name: sonarqube
+    restart: always
+    depends_on:
+      sonarqube-db:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonarqube-db:5432/sonarqube
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: sonarpassword
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-logs:/opt/sonarqube/logs
+      - sonarqube-extensions:/opt/sonarqube/extensions
+    ports:
+      - "9000:9000"
+    networks:
+      - sonarqube-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9000/api/system/status || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # -------------------------------------------------------------------------
+  # SERVICE 6: Jenkins (CI/CD Server)
+  # -------------------------------------------------------------------------
+  jenkins:
+    image: jenkins/jenkins:lts-jdk17
+    container_name: jenkins
+    restart: always
+    user: root
+    environment:
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=false
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /usr/bin/docker:/usr/bin/docker
+      - ./scripts:/scripts
+    ports:
+      - "8080:8080"
+      - "50000:50000"
+    networks:
+      - sonarqube-network
+    depends_on:
+      - sonarqube
+
+###############################################################################
+# VOLUMES
+###############################################################################
+volumes:
+  # Atlas AI application volumes
+  postgres-data:
+    driver: local
+  nginx-cache:
+    driver: local
+  nginx-logs:
+    driver: local
+  
+  # SonarQube volumes
+  sonarqube-db-data:
+    driver: local
+  sonarqube-data:
+    driver: local
+  sonarqube-logs:
+    driver: local
+  sonarqube-extensions:
+    driver: local
+  
+  # Jenkins volume
+  jenkins-home:
+    driver: local
+
+###############################################################################
+# NETWORKS
+###############################################################################
+networks:
+  # Network for Atlas AI application
+  atlas-network:
+    driver: bridge
+  
+  # Network for SonarQube and Jenkins
+  sonarqube-network:
+    driver: bridge

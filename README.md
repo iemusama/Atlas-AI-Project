@@ -412,3 +412,188 @@ Optional integration with Ollama for natural language generation:
 ---
 
 > **Note:** This project is shared for portfolio viewing purposes only. Unauthorized use, copying, modification, or distribution is strictly prohibited. See [LICENSE](LICENSE) for details.
+---
+
+## 🐳 Docker Multi-Container Setup
+
+For a production-ready DevOps environment, Atlas AI includes a complete Docker setup with separate containers for frontend, backend, database, Nginx reverse proxy, Jenkins CI/CD, and SonarQube code analysis.
+
+### Quick Start with Docker
+
+```bash
+# 1. Install Docker (Ubuntu/Debian)
+sudo bash docker_install.sh
+
+# 2. Start development environment (hot reload enabled)
+make dev
+# or
+docker compose -f docker-compose.dev.yml up -d
+
+# 3. Access the application
+# Frontend: http://localhost
+# Backend API: http://localhost:8000
+```
+
+### Production Deployment
+
+```bash
+# Start all services (Frontend + Backend + Database + Jenkins + SonarQube)
+make prod
+# or
+docker compose up -d
+
+# Access points:
+# - Application: http://localhost
+# - SonarQube: http://localhost:9000 (admin/admin)
+# - Jenkins: http://localhost:8080
+```
+
+### Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    Nginx Reverse Proxy                       │
+│                      (Port 80/443)                           │
+└─────────────────────────────────────────────────────────────┘
+         │                            │
+    ┌────▼────┐                ┌──────▼──────┐
+    │ Frontend│                │   Backend   │
+    │(Nginx)  │                │  (Flask)    │
+    │Port 80  │                │ Port 8000   │
+    └─────────┘                └──────┬──────┘
+                                        │
+                                ┌──────▼──────┐
+                                │  Database   │
+                                │ (PostgreSQL)│
+                                │ Port 5432   │
+                                └─────────────┘
+```
+
+### Services Included
+
+| Service | Purpose | Port | Image |
+|---------|---------|------|-------|
+| **nginx-proxy** | Reverse proxy & load balancer | 80/443 | Custom Nginx |
+| **frontend** | Serves static HTML/CSS/JS | 80 | Custom Nginx |
+| **backend** | Flask API with Gunicorn | 8000 | Python 3.11 |
+| **database** | PostgreSQL data store | 5432 | PostgreSQL 15 |
+| **sonarqube** | Code quality analysis | 9000 | SonarQube 9.9 |
+| **jenkins** | CI/CD automation | 8080 | Jenkins LTS |
+
+### Docker Compose Files
+
+- **`docker-compose.yml`**: Production configuration with all services
+- **`docker-compose.dev.yml`**: Development with hot reload and SQLite
+
+### Key Features
+
+✅ **Multi-container architecture** - Separate containers for each service
+✅ **Production-ready** - Gunicorn WSGI server, PostgreSQL, Nginx reverse proxy
+✅ **Development mode** - Hot reload, debug mode, SQLite support
+✅ **CI/CD integrated** - Jenkins multibranch pipeline
+✅ **Code quality** - SonarQube analysis
+✅ **Persistent storage** - Docker volumes for data persistence
+✅ **Networking** - Isolated Docker networks for security
+✅ **Health checks** - All services monitored for health
+✅ **Security** - Non-root users, security headers, rate limiting
+
+### Make Commands
+
+```bash
+make help          # Show all available commands
+make dev           # Start development environment
+make prod          # Start production environment
+make test          # Run tests
+make clean         # Clean up Docker resources
+make db-shell      # Open PostgreSQL shell
+make logs          # View service logs
+```
+
+### Documentation
+
+- **`README_DOCKER.md`** - Complete Docker setup guide
+- **`ASSIGNMENT_SUBMISSION.md`** - Detailed assignment explanation
+- **`docker_install.sh`** - Docker installation script
+- **`Jenkinsfile`** - CI/CD pipeline definition
+
+---
+
+## 📁 Project Structure
+
+```
+Atlas-AI-Project/
+├── src/                    # Source code
+│   ├── api/               # Flask API endpoints
+│   ├── database/          # Database models & connection
+│   ├── core/              # Core modules
+│   ├── dialogue/          # Dialogue management
+│   ├── gpt/               # LLM integration
+│   ├── rag/               # RAG system
+│   └── rule_engine/       # Visa rule engines
+├── frontend/              # HTML/CSS/JS frontend
+├── data/                  # Knowledge base & training data
+├── tests/                 # Unit tests
+├── docker/                # Docker configurations
+│   ├── backend/           # Backend Dockerfiles
+│   ├── frontend/          # Frontend Dockerfiles
+│   ├── nginx-proxy/       # Reverse proxy configs
+│   └── database/          # Database initialization
+├── scripts/               # Utility scripts
+├── docker-compose.yml     # Production compose
+├── docker-compose.dev.yml # Development compose
+├── Jenkinsfile            # CI/CD pipeline
+├── Makefile               # Command shortcuts
+├── requirements.txt       # Python dependencies
+├── docker_install.sh      # Docker installation
+├── .env.example           # Environment template
+└── README.md              # This file
+```
+
+---
+
+## 🤝 Contributing
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+---
+
+## 📝 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+---
+
+## 👨‍💻 Author
+
+**Usama Shafiq**  
+Email: usamian.dev@gmail.com  
+GitHub: [@usamian](https://github.com/usamian)
+
+---
+
+## 🙏 Acknowledgments
+
+- Atlas AI Project for the base application
+- Flask community for the web framework
+- Docker for containerization technology
+- Jenkins for CI/CD automation
+- SonarQube for code quality analysis
+- GOV.UK for immigration data
+
+---
+
+## 📞 Support
+
+For support and questions:
+1. Check the documentation in this README
+2. Review `README_DOCKER.md` for Docker-specific questions
+3. Review `ASSIGNMENT_SUBMISSION.md` for detailed explanations
+4. Open an issue on GitHub
+
+---
+
+**⭐ If you found this helpful, please give it a star!**
